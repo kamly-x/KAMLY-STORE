@@ -1,0 +1,35 @@
+services:
+  - type: web
+    name: kamly-store-web
+    runtime: python
+    plan: free
+    numInstances: 1
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m kamly_store.main
+    healthCheckPath: /health
+    autoDeployTrigger: off
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: SUPABASE_STORAGE_BUCKET
+        value: kamly-store-products
+      - key: OWNER_ID
+        value: "8276468723"
+      - key: ADMIN_IDS
+        value: ""
+      - key: OWNER_USERNAME
+        value: kam1ly
+      - key: REVIEW_USERNAME
+        value: kam1ly
+      - key: CHANNEL_URL
+        value: ""
+      - key: COMMUNITY_URL
+        value: ""
+      - key: MEDIA_DIR
+        value: /tmp/kamly-store-tmp

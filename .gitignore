@@ -1,0 +1,57 @@
+# Environment and local secrets
+.env
+.env.*
+!.env.example
+secrets/
+credentials/
+secrets.*
+credentials.*
+*_secrets.*
+*_credentials.*
+
+# Python environments and generated files
+.venv/
+venv/
+env/
+ENV/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage*
+htmlcov/
+
+# Local databases, logs, temporary files, and backups
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.log
+*.tmp
+*.temp
+tmp/
+temp/
+media/
+*.bak
+*.backup
+*.old
+*.orig
+*.dump
+
+# Private keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+
+# Operating system and editor artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo

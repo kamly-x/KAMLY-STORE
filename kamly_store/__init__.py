@@ -1,0 +1,1 @@
+"""KAMLY STORE Telegram shop."""
