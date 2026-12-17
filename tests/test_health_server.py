@@ -26,6 +26,45 @@ class HealthServerTests(unittest.TestCase):
             self.assertEqual(response.status, 200)
             self.assertEqual(response.read(), b"ok\n")
 
+    def test_head_matches_get_headers_without_body(self) -> None:
+        for expected_status, expected_body, mark_ready in (
+            (503, b"starting\n", False),
+            (200, b"ok\n", True),
+        ):
+            if mark_ready:
+                self.health.mark_ready()
+
+            if expected_status == 503:
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    urllib.request.urlopen(f"{self.url}/health", timeout=2)
+                get_status = error.exception.code
+                get_headers = error.exception.headers
+                self.assertEqual(error.exception.read(), expected_body)
+            else:
+                with urllib.request.urlopen(f"{self.url}/health", timeout=2) as response:
+                    get_status = response.status
+                    get_headers = response.headers
+                    self.assertEqual(response.read(), expected_body)
+
+            request = urllib.request.Request(f"{self.url}/health", method="HEAD")
+            if expected_status == 503:
+                with self.assertRaises(urllib.error.HTTPError) as error:
+                    urllib.request.urlopen(request, timeout=2)
+                head_status = error.exception.code
+                head_headers = error.exception.headers
+                head_body = error.exception.read()
+            else:
+                with urllib.request.urlopen(request, timeout=2) as response:
+                    head_status = response.status
+                    head_headers = response.headers
+                    head_body = response.read()
+
+            self.assertEqual(get_status, expected_status)
+            self.assertEqual(head_status, get_status)
+            for header in ("Content-Type", "Cache-Control", "Content-Length"):
+                self.assertEqual(head_headers.get(header), get_headers.get(header))
+            self.assertEqual(head_body, b"")
+
     def test_only_health_path_is_served(self) -> None:
         with self.assertRaises(urllib.error.HTTPError) as error:
             urllib.request.urlopen(f"{self.url}/anything", timeout=2)

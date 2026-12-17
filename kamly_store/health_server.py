@@ -13,7 +13,7 @@ class HealthServer:
         ready = self._ready
 
         class Handler(BaseHTTPRequestHandler):
-            def do_GET(self) -> None:  # noqa: N802 - stdlib handler API
+            def _respond(self, *, send_body: bool) -> None:
                 if self.path != "/health":
                     self.send_response(404)
                     self.send_header("Content-Length", "0")
@@ -29,7 +29,14 @@ class HealthServer:
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body)
+                if send_body:
+                    self.wfile.write(body)
+
+            def do_GET(self) -> None:  # noqa: N802 - stdlib handler API
+                self._respond(send_body=True)
+
+            def do_HEAD(self) -> None:  # noqa: N802 - stdlib handler API
+                self._respond(send_body=False)
 
             def log_message(self, format: str, *args) -> None:
                 return
