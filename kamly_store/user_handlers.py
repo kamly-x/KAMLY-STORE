@@ -42,10 +42,10 @@ def _home_keyboard(language: str, settings) -> InlineKeyboardMarkup:
     rows = [
         [InlineKeyboardButton(tr(language, "shop"), callback_data="shop"),
          InlineKeyboardButton(tr(language, "orders"), callback_data="orders")],
-        [InlineKeyboardButton(tr(language, "channel"), url=settings.channel_url)] if settings.channel_url else
-        [InlineKeyboardButton(tr(language, "channel"), callback_data="link:channel")],
-        [InlineKeyboardButton(tr(language, "community"), url=settings.community_url)] if settings.community_url else
-        [InlineKeyboardButton(tr(language, "community"), callback_data="link:community")],
+        [InlineKeyboardButton(tr(language, "channel"), url=settings.channel_url)
+         if settings.channel_url else InlineKeyboardButton(tr(language, "channel"), callback_data="link:channel"),
+         InlineKeyboardButton(tr(language, "community"), url=settings.community_url)
+         if settings.community_url else InlineKeyboardButton(tr(language, "community"), callback_data="link:community")],
         [InlineKeyboardButton(tr(language, "purchases"), callback_data="purchases"),
          InlineKeyboardButton(tr(language, "language"), callback_data="language")],
     ]
@@ -94,7 +94,7 @@ async def show_screen(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
         return
 
     try:
-        if media and _is_media_message(message):
+        if media:
             await message.edit_media(media=media, reply_markup=keyboard)
             return
         if not media and not _is_media_message(message):
@@ -106,8 +106,8 @@ async def show_screen(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
             return
         logger.debug("Telegram rejected an in-place screen edit; replacing the screen")
 
-    # Telegram cannot turn a text message into media (or media into plain text) via edit.
-    # Send the new screen first, then remove the old one where Telegram permits it.
+    # Telegram cannot turn a media message into plain text via edit. Send the replacement
+    # first, then remove the old screen where Telegram permits it.
     if media:
         try:
             if isinstance(media, InputMediaVideo):
