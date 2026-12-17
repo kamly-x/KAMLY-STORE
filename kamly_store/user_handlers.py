@@ -43,8 +43,8 @@ def _home_keyboard(language: str, settings) -> InlineKeyboardMarkup:
         [InlineKeyboardButton(tr(language, "shop"), callback_data="shop"),
          InlineKeyboardButton(tr(language, "orders"), callback_data="orders")],
         [InlineKeyboardButton(tr(language, "channel"), url=settings.channel_url)
-         if settings.channel_url else InlineKeyboardButton(tr(language, "channel"), callback_data="link:channel"),
-         InlineKeyboardButton(tr(language, "community"), url=settings.community_url)
+         if settings.channel_url else InlineKeyboardButton(tr(language, "channel"), callback_data="link:channel")],
+        [InlineKeyboardButton(tr(language, "community"), url=settings.community_url)
          if settings.community_url else InlineKeyboardButton(tr(language, "community"), callback_data="link:community")],
         [InlineKeyboardButton(tr(language, "purchases"), callback_data="purchases"),
          InlineKeyboardButton(tr(language, "language"), callback_data="language")],
