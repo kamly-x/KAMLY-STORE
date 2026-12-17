@@ -72,7 +72,7 @@ class Settings:
             review_username=os.getenv("REVIEW_USERNAME", "").strip().lstrip("@"),
             channel_url=CHANNEL_URL,
             community_url=COMMUNITY_URL,
-            home_photo=os.getenv("HOME_PHOTO", "").strip(),
+            home_photo=str(Path(__file__).resolve().parent.parent / "assets" / "home_menu.jpg"),
             shop_photo=os.getenv("SHOP_PHOTO", "").strip(),
             orders_photo=os.getenv("ORDERS_PHOTO", "").strip(),
             shop_description_ru=os.getenv("SHOP_DESCRIPTION_RU", "").strip(),

@@ -54,7 +54,7 @@ Telegram-магазин цифровых ресурсов для видеомо�
 | `ADMIN_IDS` | Дополнительные Telegram ID, через запятую |
 | `OWNER_USERNAME` | Личный аккаунт для ручных покупок и заказов |
 | `REVIEW_USERNAME` | Username для отзывов после доставки |
-| `HOME_PHOTO`, `SHOP_PHOTO`, `ORDERS_PHOTO` | Telegram `file_id` или URL изображения соответствующего экрана; можно оставить пустыми |
+| `SHOP_PHOTO`, `ORDERS_PHOTO` | Telegram `file_id` или URL изображения экрана; можно оставить пустыми |
 | `SHOP_DESCRIPTION_RU/EN`, `ORDERS_DESCRIPTION_RU/EN` | Необязательные описания каталога и индивидуальных заказов на русском и английском |
 | `MEDIA_DIR` | Временная папка загрузок/выдачи (Render: `/tmp/kamly-store-tmp`; не постоянное хранилище) |
 | `LOG_LEVEL` | Уровень логирования, по умолчанию `INFO` |

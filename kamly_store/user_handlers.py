@@ -71,10 +71,24 @@ async def show_screen(update: Update, context: ContextTypes.DEFAULT_TYPE, text: 
                       keyboard: InlineKeyboardMarkup | None = None, *, photo: str = "",
                       media=None, parse_mode: ParseMode | None = None) -> None:
     """Render a navigation screen in place when possible, replacing it only across media types."""
+    if photo:
+        photo_path = Path(photo)
+        if photo_path.is_file():
+            with photo_path.open("rb") as photo_file:
+                await _render_screen(update, context, text, keyboard,
+                                     media=InputMediaPhoto(photo_file, caption=text, parse_mode=parse_mode),
+                                     parse_mode=parse_mode)
+            return
+        media = InputMediaPhoto(photo, caption=text, parse_mode=parse_mode)
+    await _render_screen(update, context, text, keyboard, media=media, parse_mode=parse_mode)
+
+
+async def _render_screen(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str,
+                         keyboard: InlineKeyboardMarkup | None = None, *, media=None,
+                         parse_mode: ParseMode | None = None) -> None:
+    """Apply a prepared screen while keeping local upload handles open in the caller."""
     query = update.callback_query
     message = query.message if query else None
-    if photo:
-        media = InputMediaPhoto(photo, caption=text, parse_mode=parse_mode)
 
     if message is None:
         target = update.effective_message
