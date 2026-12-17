@@ -27,9 +27,5 @@ services:
         value: kam1ly
       - key: REVIEW_USERNAME
         value: kam1ly
-      - key: CHANNEL_URL
-        value: ""
-      - key: COMMUNITY_URL
-        value: ""
       - key: MEDIA_DIR
         value: /tmp/kamly-store-tmp

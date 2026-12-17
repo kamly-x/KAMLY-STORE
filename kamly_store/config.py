@@ -7,6 +7,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 
+CHANNEL_URL = "https://t.me/kam1ly_x"
+COMMUNITY_URL = "https://t.me/+GjayFsKnscwzYjQ6"
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     bot_token: str
@@ -66,8 +70,8 @@ class Settings:
             admin_ids=admin_ids | {owner_id},
             owner_username=os.getenv("OWNER_USERNAME", "").strip().lstrip("@"),
             review_username=os.getenv("REVIEW_USERNAME", "").strip().lstrip("@"),
-            channel_url=os.getenv("CHANNEL_URL", "").strip(),
-            community_url=os.getenv("COMMUNITY_URL", "").strip(),
+            channel_url=CHANNEL_URL,
+            community_url=COMMUNITY_URL,
             home_photo=os.getenv("HOME_PHOTO", "").strip(),
             shop_photo=os.getenv("SHOP_PHOTO", "").strip(),
             orders_photo=os.getenv("ORDERS_PHOTO", "").strip(),
