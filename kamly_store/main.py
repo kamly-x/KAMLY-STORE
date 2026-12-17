@@ -50,7 +50,7 @@ async def post_init(application: Application) -> None:
     )
     health: HealthServer = application.bot_data["health_server"]
     health.mark_ready()
-    logging.getLogger(__name__).info("KAMLY STORE started; database schema is ready")
+    logging.getLogger(__name__).info("KAMLY SHOP started; database schema is ready")
 
 
 async def post_shutdown(application: Application) -> None:

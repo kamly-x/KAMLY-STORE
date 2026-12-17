@@ -1,7 +1,7 @@
 TEXT = {
     "ru": {
         "choose_language": "Выбери язык / Choose your language",
-        "home": "KAMLY STORE\n\nМои цифровые продукты и материалы для монтажа.\n\nЗдесь ты найдёшь мои готовые XML, паки с шейками, CC и переходами, а также эксклюзивные анимации. Выбирай материалы и используй их в своих работах.",
+        "home": "KAMLY SHOP\n\nМои цифровые продукты и материалы для монтажа.\n\nЗдесь ты найдёшь мои готовые XML, паки с шейками, CC и переходами, а также эксклюзивные анимации. Выбирай материалы и используй их в своих работах.",
         "shop_intro": "Выбери категорию:\n\nXML — готовые проекты и эдиты.\nPACKS — шейки, CC и переходы.\nANIMATIONS — эксклюзивные анимации.",
         "category_products": "Товары в этой категории:",
         "orders_intro": "Нужна индивидуальная работа?\n\nСоздаю эдиты, монтаж, анимации и специальные эффекты под твои идеи и референсы.",
@@ -26,7 +26,7 @@ TEXT = {
         "payment_unavailable": "Не удалось начать оплату. Попробуй ещё раз или напиши автору.",
         "payment_invalid": "Не удалось подтвердить заказ. Товар мог стать недоступен. Напиши автору, если списание произошло.",
         "paid_notice": "Оплата подтверждена.", "admin_only": "Раздел доступен только администраторам.",
-        "admin_title": "Панель KAMLY STORE", "admin_products": "📦 Товары", "admin_add": "➕ Добавить товар",
+        "admin_title": "Панель KAMLY SHOP", "admin_products": "📦 Товары", "admin_add": "➕ Добавить товар",
         "admin_stats": "📊 Статистика", "admin_find": "🔎 Найти покупателя", "admin_home": "🏠 В меню",
         "ask_product_name": "Отправь название товара.", "ask_product_description": "Отправь короткое описание.",
         "ask_product_price": "Отправь цену целым числом Stars (1–100000).",
@@ -59,7 +59,7 @@ TEXT = {
     },
     "en": {
         "choose_language": "Выбери язык / Choose your language",
-        "home": "KAMLY STORE\n\nMy digital products and materials for video editing.\n\nHere you'll find my ready-made XML projects, packs with shakes, CC and transitions, and exclusive animations. Choose materials and use them in your work.",
+        "home": "KAMLY SHOP\n\nMy digital products and materials for video editing.\n\nHere you'll find my ready-made XML projects, packs with shakes, CC and transitions, and exclusive animations. Choose materials and use them in your work.",
         "shop_intro": "Choose a category:\n\nXML — ready-made projects and edits.\nPACKS — shakes, CC and transitions.\nANIMATIONS — exclusive animations.",
         "category_products": "Products in this category:",
         "orders_intro": "Need something made just for you?\n\nI create edits, video montages, animations and visual effects based on your ideas and references.",
@@ -84,7 +84,7 @@ TEXT = {
         "payment_unavailable": "Could not start payment. Please try again or contact the creator.",
         "payment_invalid": "Could not confirm this order. The product may no longer be available. Contact the creator if you were charged.",
         "paid_notice": "Payment confirmed.", "admin_only": "This section is for administrators only.",
-        "admin_title": "KAMLY STORE Admin", "admin_products": "📦 Products", "admin_add": "➕ Add product",
+        "admin_title": "KAMLY SHOP Admin", "admin_products": "📦 Products", "admin_add": "➕ Add product",
         "admin_stats": "📊 Statistics", "admin_find": "🔎 Find buyer", "admin_home": "🏠 Main menu",
         "ask_product_name": "Send the product name.", "ask_product_description": "Send a short description.",
         "ask_product_price": "Send the price as a whole number of Stars (1–100000).",

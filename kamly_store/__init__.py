@@ -1,1 +1,1 @@
-"""KAMLY STORE Telegram shop."""
+"""KAMLY SHOP Telegram shop."""

@@ -1,4 +1,4 @@
-# KAMLY STORE
+# KAMLY SHOP
 
 Telegram-магазин цифровых ресурсов для видеомонтажёров. Проект написан на Python с `python-telegram-bot` 22.x и PostgreSQL (подходит Supabase PostgreSQL).
 
@@ -50,7 +50,7 @@ Telegram-магазин цифровых ресурсов для видеомо�
 | `SUPABASE_URL` | URL проекта Supabase (обязателен для копий файлов) |
 | `SUPABASE_SECRET_KEY` | Серверный Secret API key Supabase Storage (обязателен; хранить как секрет) |
 | `SUPABASE_STORAGE_BUCKET` | Имя приватного Storage bucket (по умолчанию `kamly-store-products`) |
-| `OWNER_ID` | Telegram numeric ID владельца; по умолчанию задан ID владельца KAMLY STORE |
+| `OWNER_ID` | Telegram numeric ID владельца; по умолчанию задан ID владельца KAMLY SHOP |
 | `ADMIN_IDS` | Дополнительные Telegram ID, через запятую |
 | `OWNER_USERNAME` | Личный аккаунт для ручных покупок и заказов |
 | `REVIEW_USERNAME` | Username для отзывов после доставки |
@@ -95,7 +95,7 @@ ID пользователя проверяется по записанному �
 
 `render.yaml` описывает бесплатный Render Web Service (`kamly-store-web`), команду `python -m kamly_store.main` и проверку `/health`. Один процесс Telegram long polling работает вместе с отдельным HTTP health-сервером на `0.0.0.0:$PORT`. HTTP-сервер не создаёт Telegram-бота и не вызывает `getUpdates`. Render передаёт `PORT` автоматически. Локальная файловая система Render временная, поэтому независимая копия хранится в Supabase Storage; PostgreSQL подключается через `DATABASE_URL`.
 
-В Render укажи корень проекта KAMLY STORE. Заполни `BOT_TOKEN`, `DATABASE_URL`, `SUPABASE_URL` и `SUPABASE_SECRET_KEY`. Ссылки канала и сообщества уже заданы в `kamly_store/config.py`; кнопки главного меню используют Telegram URL-кнопки и не требуют отдельных переменных окружения. Остальные параметры из `render.yaml` имеют значения по умолчанию. Запускай ровно один активный экземпляр с данным токеном, не запускай polling локально одновременно с Render и не создавай второй сервис для того же бота. Не создавай Worker или Persistent Disk и не задавай `PORT` вручную. `/health` отвечает `200` после подключения PostgreSQL и применения схемы. При временной недоступности PostgreSQL приложение повторяет подключение с растущей задержкой до 60 секунд; пока база не готова, endpoint отвечает `503`.
+В Render укажи корневую папку репозитория KAMLY-STORE. Заполни `BOT_TOKEN`, `DATABASE_URL`, `SUPABASE_URL` и `SUPABASE_SECRET_KEY`. Ссылки канала и сообщества уже заданы в `kamly_store/config.py`; кнопки главного меню используют Telegram URL-кнопки и не требуют отдельных переменных окружения. Остальные параметры из `render.yaml` имеют значения по умолчанию. Запускай ровно один активный экземпляр с данным токеном, не запускай polling локально одновременно с Render и не создавай второй сервис для того же бота. Не создавай Worker или Persistent Disk и не задавай `PORT` вручную. `/health` отвечает `200` после подключения PostgreSQL и применения схемы. При временной недоступности PostgreSQL приложение повторяет подключение с растущей задержкой до 60 секунд; пока база не готова, endpoint отвечает `503`.
 
 ### UptimeRobot
 
