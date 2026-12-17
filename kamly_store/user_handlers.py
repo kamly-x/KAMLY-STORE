@@ -52,15 +52,76 @@ def _home_keyboard(language: str, settings) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(rows)
 
 
-async def _send_photo_or_text(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str, keyboard, photo: str = "") -> None:
-    target = update.effective_message
-    if photo:
+def _is_media_message(message) -> bool:
+    return bool(message.photo or message.video or message.animation or message.document or message.audio)
+
+
+async def _delete_replaced_message(message) -> None:
+    try:
+        await message.delete()
+    except TelegramError:
+        # If Telegram won't delete an old screen, at least remove its stale buttons.
         try:
-            await target.reply_photo(photo=photo, caption=text, reply_markup=keyboard)
-            return
+            await message.edit_reply_markup(reply_markup=None)
         except TelegramError:
-            logger.warning("Configured screen photo could not be sent; showing text fallback")
-    await target.reply_text(text, reply_markup=keyboard)
+            logger.debug("Could not remove replaced screen or its buttons")
+
+
+async def show_screen(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str,
+                      keyboard: InlineKeyboardMarkup | None = None, *, photo: str = "",
+                      media=None, parse_mode: ParseMode | None = None) -> None:
+    """Render a navigation screen in place when possible, replacing it only across media types."""
+    query = update.callback_query
+    message = query.message if query else None
+    if photo:
+        media = InputMediaPhoto(photo, caption=text, parse_mode=parse_mode)
+
+    if message is None:
+        target = update.effective_message
+        if media:
+            try:
+                if isinstance(media, InputMediaVideo):
+                    await target.reply_video(media.media, caption=media.caption, parse_mode=media.parse_mode,
+                                             reply_markup=keyboard)
+                else:
+                    await target.reply_photo(media.media, caption=media.caption, parse_mode=media.parse_mode,
+                                             reply_markup=keyboard)
+            except TelegramError:
+                logger.warning("Could not send screen media; showing text fallback")
+                await target.reply_text(text, reply_markup=keyboard, parse_mode=parse_mode)
+        else:
+            await target.reply_text(text, reply_markup=keyboard, parse_mode=parse_mode)
+        return
+
+    try:
+        if media and _is_media_message(message):
+            await message.edit_media(media=media, reply_markup=keyboard)
+            return
+        if not media and not _is_media_message(message):
+            await message.edit_text(text, reply_markup=keyboard, parse_mode=parse_mode)
+            return
+    except BadRequest as exc:
+        # Repeated taps may produce this response when the screen already matches.
+        if "message is not modified" in str(exc).casefold():
+            return
+        logger.debug("Telegram rejected an in-place screen edit; replacing the screen")
+
+    # Telegram cannot turn a text message into media (or media into plain text) via edit.
+    # Send the new screen first, then remove the old one where Telegram permits it.
+    if media:
+        try:
+            if isinstance(media, InputMediaVideo):
+                await context.bot.send_video(message.chat_id, media.media, caption=media.caption,
+                                             parse_mode=media.parse_mode, reply_markup=keyboard)
+            else:
+                await context.bot.send_photo(message.chat_id, media.media, caption=media.caption,
+                                             parse_mode=media.parse_mode, reply_markup=keyboard)
+        except TelegramError:
+            logger.warning("Could not replace screen with media; showing text fallback")
+            await context.bot.send_message(message.chat_id, text, reply_markup=keyboard, parse_mode=parse_mode)
+    else:
+        await context.bot.send_message(message.chat_id, text, reply_markup=keyboard, parse_mode=parse_mode)
+    await _delete_replaced_message(message)
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -68,7 +129,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     user = update.effective_user
     language = await db.upsert_user(user)
     if not await db.language_selected(user.id):
-        await update.effective_message.reply_text(tr(language, "choose_language"), reply_markup=_language_keyboard())
+        await show_screen(update, context, tr(language, "choose_language"), _language_keyboard())
         return
     await show_home(update, context, language)
 
@@ -77,7 +138,8 @@ async def show_home(update: Update, context: ContextTypes.DEFAULT_TYPE, language
     db, settings = _services(context)
     if language is None:
         language = await db.get_user_language(update.effective_user.id)
-    await _send_photo_or_text(update, context, tr(language, "home"), _home_keyboard(language, settings), settings.home_photo)
+    await show_screen(update, context, tr(language, "home"), _home_keyboard(language, settings),
+                      photo=settings.home_photo)
 
 
 async def choose_language(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -88,8 +150,9 @@ async def choose_language(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await context.bot_data["db"].set_language(update.effective_user.id, language)
         await show_home(update, context, language)
     else:
-        await query.message.reply_text(tr(await context.bot_data["db"].get_user_language(update.effective_user.id), "choose_language"),
-                                       reply_markup=_language_keyboard())
+        await show_screen(update, context,
+                          tr(await context.bot_data["db"].get_user_language(update.effective_user.id), "choose_language"),
+                          _language_keyboard())
 
 
 async def shop(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -102,7 +165,8 @@ async def shop(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         for key, category in zip(("xml", "packs", "animations"), CATEGORIES)
     ] + [[InlineKeyboardButton(tr(language, "back_home"), callback_data="home")]])
     description = settings.shop_description_ru if language == "ru" else settings.shop_description_en
-    await _send_photo_or_text(update, context, description or tr(language, "shop_intro"), keyboard, settings.shop_photo)
+    await show_screen(update, context, description or tr(language, "shop_intro"), keyboard,
+                      photo=settings.shop_photo)
 
 
 async def category(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -116,12 +180,12 @@ async def category(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     products = await db.list_products(category_name)
     if not products:
         keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back"), callback_data="shop")]])
-        await query.message.reply_text(tr(language, "empty"), reply_markup=keyboard)
+        await show_screen(update, context, tr(language, "empty"), keyboard)
         return
     rows = [[InlineKeyboardButton(f"{p['title']} · {p['price_stars']} ⭐", callback_data=f"item:{category_name}:{i}:open")]
             for i, p in enumerate(products)]
     rows.append([InlineKeyboardButton(tr(language, "back"), callback_data="shop")])
-    await query.message.reply_text(tr(language, "shop_intro"), reply_markup=InlineKeyboardMarkup(rows))
+    await show_screen(update, context, tr(language, "category_products"), InlineKeyboardMarkup(rows))
 
 
 def _card_text(product, index: int, total: int, language: str) -> str:
@@ -145,17 +209,14 @@ def _product_keyboard(product, category_name: str, index: int, total: int, langu
 
 
 async def _show_product(update: Update, context: ContextTypes.DEFAULT_TYPE, category_name: str, index: int,
-                        *, editing: bool, count_view: bool = False) -> None:
+                        *, count_view: bool = False) -> None:
     db, _ = _services(context)
     language = await db.get_user_language(update.effective_user.id)
     products = await db.list_products(category_name)
     if not products:
         text = tr(language, "empty")
         keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back"), callback_data="shop")]])
-        if editing:
-            await update.callback_query.message.reply_text(text, reply_markup=keyboard)
-        else:
-            await update.effective_message.reply_text(text, reply_markup=keyboard)
+        await show_screen(update, context, text, keyboard)
         return
     index = max(0, min(index, len(products) - 1))
     product = products[index]
@@ -164,41 +225,19 @@ async def _show_product(update: Update, context: ContextTypes.DEFAULT_TYPE, cate
     caption = _card_text(product, index, len(products), language)
     keyboard = _product_keyboard(product, category_name, index, len(products), language)
     media_id, media_type = product["preview_file_id"], product["preview_type"]
-    if not editing:
-        if media_id and media_type == "photo":
-            await update.callback_query.message.reply_photo(media_id, caption=caption, parse_mode=ParseMode.HTML, reply_markup=keyboard)
-        elif media_id and media_type == "video":
-            await update.callback_query.message.reply_video(media_id, caption=caption, parse_mode=ParseMode.HTML, reply_markup=keyboard)
-        else:
-            await update.callback_query.message.reply_text(caption, parse_mode=ParseMode.HTML, reply_markup=keyboard)
-        return
-    message = update.callback_query.message
-    try:
-        if media_id and media_type == "photo":
-            await message.edit_media(InputMediaPhoto(media_id, caption=caption, parse_mode=ParseMode.HTML), reply_markup=keyboard)
-        elif media_id and media_type == "video":
-            await message.edit_media(InputMediaVideo(media_id, caption=caption, parse_mode=ParseMode.HTML), reply_markup=keyboard)
-        elif message.photo or message.video:
-            sent = await message.reply_text(caption, parse_mode=ParseMode.HTML, reply_markup=keyboard)
-            try:
-                await message.delete()
-            except TelegramError:
-                logger.debug("Could not remove card after preview was removed")
-        else:
-            await message.edit_text(caption, parse_mode=ParseMode.HTML, reply_markup=keyboard)
-    except BadRequest:
-        sent = await message.reply_text(caption, parse_mode=ParseMode.HTML, reply_markup=keyboard)
-        try:
-            await message.delete()
-        except TelegramError:
-            logger.debug("Could not remove replaced product-card message")
+    preview = None
+    if media_id and media_type == "photo":
+        preview = InputMediaPhoto(media_id, caption=caption, parse_mode=ParseMode.HTML)
+    elif media_id and media_type == "video":
+        preview = InputMediaVideo(media_id, caption=caption, parse_mode=ParseMode.HTML)
+    await show_screen(update, context, caption, keyboard, media=preview, parse_mode=ParseMode.HTML)
 
 
 async def product_card(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
     _, category_name, raw_index, mode = query.data.split(":")
-    await _show_product(update, context, category_name, int(raw_index), editing=mode == "nav", count_view=mode == "open")
+    await _show_product(update, context, category_name, int(raw_index), count_view=mode == "open")
 
 
 async def orders(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -213,8 +252,8 @@ async def orders(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         [InlineKeyboardButton(tr(language, "back_home"), callback_data="home")],
     ]
     description = settings.orders_description_ru if language == "ru" else settings.orders_description_en
-    await _send_photo_or_text(update, context, description or tr(language, "orders_intro"),
-                              InlineKeyboardMarkup(rows), settings.orders_photo)
+    await show_screen(update, context, description or tr(language, "orders_intro"),
+                      InlineKeyboardMarkup(rows), photo=settings.orders_photo)
 
 
 async def order_type(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -230,12 +269,13 @@ async def order_type(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     if not settings.owner_username:
         logger.error("Manual order requested but OWNER_USERNAME is not configured")
         await _notify_admins(context, settings)
-        await query.message.reply_text(tr(language, "manual_missing"))
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back_home"), callback_data="home")]])
+        await show_screen(update, context, tr(language, "manual_missing"), keyboard)
         return
     url = f"https://t.me/{quote(settings.owner_username)}?text={quote(tr(language, message_key))}"
     keyboard = InlineKeyboardMarkup([[InlineKeyboardButton("@" + settings.owner_username, url=url)],
                                      [InlineKeyboardButton(tr(language, "back_home"), callback_data="home")]])
-    await query.message.reply_text(tr(language, "orders_intro"), reply_markup=keyboard)
+    await show_screen(update, context, tr(language, "orders_intro"), keyboard)
 
 
 async def manual_purchase(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -246,17 +286,19 @@ async def manual_purchase(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     product_id = UUID(query.data.split(":", 1)[1])
     product = await db.get_product(product_id)
     if not product or product["status"] != "published":
-        await query.message.reply_text(tr(language, "product_missing"))
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back_home"), callback_data="home")]])
+        await show_screen(update, context, tr(language, "product_missing"), keyboard)
         return
     if not settings.owner_username:
         logger.error("Manual purchase requested but OWNER_USERNAME is not configured")
         await _notify_admins(context, settings)
-        await query.message.reply_text(tr(language, "manual_missing"))
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back_home"), callback_data="home")]])
+        await show_screen(update, context, tr(language, "manual_missing"), keyboard)
         return
     await db.track_order_intent(update.effective_user.id, f"manual_product:{product_id}", language)
     text = tr(language, "manual_product", title=product["title"])
     url = f"https://t.me/{quote(settings.owner_username)}?text={quote(text)}"
-    await query.message.reply_text("@" + settings.owner_username, reply_markup=InlineKeyboardMarkup(
+    await show_screen(update, context, "@" + settings.owner_username, InlineKeyboardMarkup(
         [[InlineKeyboardButton(tr(language, "buy_manual"), url=url)],
          [InlineKeyboardButton(tr(language, "back_home"), callback_data="home")]]))
 
@@ -267,10 +309,11 @@ async def link_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     db, settings = _services(context)
     language = await db.get_user_language(update.effective_user.id)
     link = settings.channel_url if query.data.endswith("channel") else settings.community_url
+    keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back_home"), callback_data="home")]])
     if link:
-        await query.message.reply_text(link)
+        await show_screen(update, context, link, keyboard)
     else:
-        await query.message.reply_text(tr(language, "link_missing"))
+        await show_screen(update, context, tr(language, "link_missing"), keyboard)
 
 
 async def home_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -294,11 +337,8 @@ async def show_purchases(update: Update, context: ContextTypes.DEFAULT_TYPE, *, 
         rows.append([InlineKeyboardButton(f"{title} · {purchase['amount_stars']} ⭐",
                                           callback_data=f"get:{purchase['id']}")])
     rows.append([InlineKeyboardButton(tr(language, "back_home"), callback_data="home")])
-    target = update.callback_query.message if callback else update.effective_message
-    if not rows or len(rows) == 1:
-        await target.reply_text(tr(language, "no_purchases"), reply_markup=InlineKeyboardMarkup(rows))
-    else:
-        await target.reply_text(tr(language, "purchase_list"), reply_markup=InlineKeyboardMarkup(rows))
+    text = tr(language, "no_purchases") if len(rows) == 1 else tr(language, "purchase_list")
+    await show_screen(update, context, text, InlineKeyboardMarkup(rows))
 
 
 async def redeliver_purchase(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -309,11 +349,13 @@ async def redeliver_purchase(update: Update, context: ContextTypes.DEFAULT_TYPE)
     try:
         purchase_id = UUID(query.data.split(":", 1)[1])
     except ValueError:
-        await query.message.reply_text(tr(language, "order_not_found"))
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back_home"), callback_data="home")]])
+        await show_screen(update, context, tr(language, "order_not_found"), keyboard)
         return
     purchase = await db.get_purchase(purchase_id, update.effective_user.id)
     if not purchase:
-        await query.message.reply_text(tr(language, "order_not_found"))
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back_home"), callback_data="home")]])
+        await show_screen(update, context, tr(language, "order_not_found"), keyboard)
         return
     await deliver_file(context, purchase_id, purchase["product_snapshot"], update.effective_user.id, language, settings,
                        purchase["delivery_status"] == "delivered")

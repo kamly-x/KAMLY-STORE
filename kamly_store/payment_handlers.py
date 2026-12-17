@@ -8,7 +8,7 @@ from telegram.error import TelegramError
 from telegram.ext import ContextTypes
 
 from .i18n import tr
-from .user_handlers import deliver_file
+from .user_handlers import deliver_file, show_screen
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +24,8 @@ async def buy_with_stars(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         product = await db.get_product(product_id)
         if (not product or product["status"] != "published" or not product["delivery_file_id"]
                 or not product["storage_key"] or not product["price_stars"]):
-            await query.message.reply_text(tr(language, "payment_invalid"))
+            keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back_home"), callback_data="home")]])
+            await show_screen(update, context, tr(language, "payment_invalid"), keyboard)
             return
         payment_id = await db.create_payment_intent(product, update.effective_user.id, language)
         await context.bot.send_invoice(
@@ -39,13 +40,15 @@ async def buy_with_stars(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         if payment_id:
             await db.fail_payment_intent(payment_id)
         logger.error("Could not create Telegram Stars invoice (%s)", type(exc).__name__)
-        await query.message.reply_text(tr(language, "payment_unavailable"))
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back_home"), callback_data="home")]])
+        await show_screen(update, context, tr(language, "payment_unavailable"), keyboard)
         return
     except Exception as exc:
         if payment_id:
             await db.fail_payment_intent(payment_id)
         logger.error("Could not prepare Stars invoice (%s)", type(exc).__name__)
-        await query.message.reply_text(tr(language, "payment_unavailable"))
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back_home"), callback_data="home")]])
+        await show_screen(update, context, tr(language, "payment_unavailable"), keyboard)
         return
 
 

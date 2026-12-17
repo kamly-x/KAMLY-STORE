@@ -11,6 +11,7 @@ from telegram.ext import ContextTypes
 
 from .i18n import tr
 from .storage import StorageError
+from .user_handlers import show_screen
 
 logger = logging.getLogger(__name__)
 CATEGORIES = ("xml", "packs", "animations")
@@ -30,6 +31,40 @@ def _category_keyboard(language: str, prefix: str) -> InlineKeyboardMarkup:
     rows = [[InlineKeyboardButton(_category_name(language, cat), callback_data=f"{prefix}:{cat}")]
             for cat in CATEGORIES]
     return InlineKeyboardMarkup(rows)
+
+
+def _panel_keyboard(language: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([
+        [InlineKeyboardButton(tr(language, "admin_add"), callback_data="admin:add")],
+        [InlineKeyboardButton(tr(language, "admin_products"), callback_data="admin:products")],
+        [InlineKeyboardButton(tr(language, "admin_stats"), callback_data="admin:stats")],
+        [InlineKeyboardButton(tr(language, "admin_find"), callback_data="admin:find")],
+        [InlineKeyboardButton(tr(language, "admin_home"), callback_data="home")],
+    ])
+
+
+async def _show_product_details(update: Update, context: ContextTypes.DEFAULT_TYPE,
+                                product_id: UUID, language: str) -> None:
+    product = await context.bot_data["db"].get_product(product_id)
+    if not product or product["status"] == "archived":
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back"), callback_data="admin:products")]])
+        await show_screen(update, context, tr(language, "product_missing"), keyboard)
+        return
+    rows = [
+        [InlineKeyboardButton(tr(language, "edit_title"), callback_data=f"adminedit:title:{product_id}"),
+         InlineKeyboardButton(tr(language, "edit_description"), callback_data=f"adminedit:description:{product_id}")],
+        [InlineKeyboardButton(tr(language, "edit_price"), callback_data=f"adminedit:price_stars:{product_id}"),
+         InlineKeyboardButton(tr(language, "edit_category"), callback_data=f"adminedit:category:{product_id}")],
+        [InlineKeyboardButton(tr(language, "replace_delivery"), callback_data=f"adminfile:delivery:{product_id}"),
+         InlineKeyboardButton(tr(language, "edit_preview"), callback_data=f"adminfile:preview:{product_id}")],
+        [InlineKeyboardButton(tr(language, "hide") if product["status"] == "published" else tr(language, "publish"),
+                              callback_data=f"adminstatus:{'hidden' if product['status']=='published' else 'published'}:{product_id}")],
+        [InlineKeyboardButton(tr(language, "archive"), callback_data=f"adminstatus:archived:{product_id}")],
+        [InlineKeyboardButton(tr(language, "back"), callback_data="admin:products")],
+    ]
+    text = (f"{product['title']}\n{product['description']}\n\n"
+            f"{product['price_stars']} ⭐ · {product['status']}")
+    await show_screen(update, context, text, InlineKeyboardMarkup(rows))
 
 
 async def require_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> tuple[bool, str]:
@@ -52,17 +87,10 @@ async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
     if update.callback_query:
         await update.callback_query.answer()
-        message = update.callback_query.message
+        await show_screen(update, context, tr(language, "admin_title"), _panel_keyboard(language))
     else:
-        message = update.effective_message
-    keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton(tr(language, "admin_add"), callback_data="admin:add")],
-        [InlineKeyboardButton(tr(language, "admin_products"), callback_data="admin:products")],
-        [InlineKeyboardButton(tr(language, "admin_stats"), callback_data="admin:stats")],
-        [InlineKeyboardButton(tr(language, "admin_find"), callback_data="admin:find")],
-        [InlineKeyboardButton(tr(language, "admin_home"), callback_data="home")],
-    ])
-    await message.reply_text(tr(language, "admin_title"), reply_markup=keyboard)
+        await update.effective_message.reply_text(tr(language, "admin_title"),
+                                                  reply_markup=_panel_keyboard(language))
 
 
 async def admin_actions(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -74,24 +102,31 @@ async def admin_actions(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     db, _ = _services(context)
     action = query.data.removeprefix("admin:")
     if action == "add":
-        await query.message.reply_text(tr(language, "choose_category"), reply_markup=_category_keyboard(language, "adminnew"))
+        category_rows = [list(row) for row in _category_keyboard(language, "adminnew").inline_keyboard]
+        category_rows.append([InlineKeyboardButton(tr(language, "admin_cancel"), callback_data="admin:cancel")])
+        keyboard = InlineKeyboardMarkup(category_rows)
+        await show_screen(update, context, tr(language, "choose_category"), keyboard)
     elif action == "products":
         products = await db.list_all_products()
         if not products:
-            await query.message.reply_text(tr(language, "empty_products_admin"))
+            keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back"), callback_data="admin")]])
+            await show_screen(update, context, tr(language, "empty_products_admin"), keyboard)
             return
         rows = [[InlineKeyboardButton(f"{p['title']} · {p['status']}", callback_data=f"adminprod:{p['id']}")]
                 for p in products]
         rows.append([InlineKeyboardButton(tr(language, "back"), callback_data="admin")])
-        await query.message.reply_text(tr(language, "admin_products"), reply_markup=InlineKeyboardMarkup(rows))
+        await show_screen(update, context, tr(language, "admin_products"), InlineKeyboardMarkup(rows))
     elif action == "stats":
         await send_stats(update, context, language)
     elif action == "find":
         context.user_data["admin_state"] = "search_user"
-        await query.message.reply_text(tr(language, "ask_search"))
+        await show_screen(update, context, tr(language, "ask_search"), InlineKeyboardMarkup(
+            [[InlineKeyboardButton(tr(language, "admin_cancel"), callback_data="admin:cancel")]]))
     elif action == "cancel":
         context.user_data.pop("admin_state", None)
-        await query.message.reply_text(tr(language, "admin_title"))
+        context.user_data.pop("admin_draft", None)
+        context.user_data.pop("admin_product_id", None)
+        await show_screen(update, context, tr(language, "admin_title"), _panel_keyboard(language))
 
 
 async def admin_new_category(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -105,7 +140,8 @@ async def admin_new_category(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return
     context.user_data["admin_draft"] = {"category": category}
     context.user_data["admin_state"] = "product_title"
-    await query.message.reply_text(tr(language, "ask_product_name"))
+    await show_screen(update, context, tr(language, "ask_product_name"), InlineKeyboardMarkup(
+        [[InlineKeyboardButton(tr(language, "admin_cancel"), callback_data="admin:cancel")]]))
 
 
 async def list_product_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -115,25 +151,7 @@ async def list_product_callback(update: Update, context: ContextTypes.DEFAULT_TY
         return
     await query.answer()
     product_id = UUID(query.data.split(":", 1)[1])
-    product = await context.bot_data["db"].get_product(product_id)
-    if not product or product["status"] == "archived":
-        await query.message.reply_text(tr(language, "product_missing"))
-        return
-    rows = [
-        [InlineKeyboardButton(tr(language, "edit_title"), callback_data=f"adminedit:title:{product_id}"),
-         InlineKeyboardButton(tr(language, "edit_description"), callback_data=f"adminedit:description:{product_id}")],
-        [InlineKeyboardButton(tr(language, "edit_price"), callback_data=f"adminedit:price_stars:{product_id}"),
-         InlineKeyboardButton(tr(language, "edit_category"), callback_data=f"adminedit:category:{product_id}")],
-        [InlineKeyboardButton(tr(language, "replace_delivery"), callback_data=f"adminfile:delivery:{product_id}"),
-        InlineKeyboardButton(tr(language, "edit_preview"), callback_data=f"adminfile:preview:{product_id}")],
-        [InlineKeyboardButton(tr(language, "hide") if product["status"] == "published" else tr(language, "publish"),
-                              callback_data=f"adminstatus:{'hidden' if product['status']=='published' else 'published'}:{product_id}")],
-        [InlineKeyboardButton(tr(language, "archive"), callback_data=f"adminstatus:archived:{product_id}")],
-        [InlineKeyboardButton(tr(language, "back"), callback_data="admin:products")],
-    ]
-    await query.message.reply_text(f"{product['title']}\n{product['description']}\n\n"
-                                   f"{product['price_stars']} ⭐ · {product['status']}",
-                                   reply_markup=InlineKeyboardMarkup(rows))
+    await _show_product_details(update, context, product_id, language)
 
 
 async def edit_product_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -145,8 +163,10 @@ async def edit_product_callback(update: Update, context: ContextTypes.DEFAULT_TY
     _, field, product_id = query.data.split(":", 2)
     if field == "category":
         context.user_data["admin_product_id"] = product_id
-        await query.message.reply_text(tr(language, "choose_new_category"),
-                                       reply_markup=_category_keyboard(language, "admincategory"))
+        category_rows = [list(row) for row in _category_keyboard(language, "admincategory").inline_keyboard]
+        category_rows.append([InlineKeyboardButton(tr(language, "admin_cancel"), callback_data="admin:cancel")])
+        keyboard = InlineKeyboardMarkup(category_rows)
+        await show_screen(update, context, tr(language, "choose_new_category"), keyboard)
         return
     state = {"title": "edit_title", "description": "edit_description", "price_stars": "edit_price_stars"}.get(field)
     if not state:
@@ -154,7 +174,8 @@ async def edit_product_callback(update: Update, context: ContextTypes.DEFAULT_TY
     context.user_data["admin_state"] = state
     context.user_data["admin_product_id"] = product_id
     prompt = {"title": "ask_new_title", "description": "ask_new_description", "price_stars": "ask_new_price"}[field]
-    await query.message.reply_text(tr(language, prompt))
+    await show_screen(update, context, tr(language, prompt), InlineKeyboardMarkup(
+        [[InlineKeyboardButton(tr(language, "admin_cancel"), callback_data="admin:cancel")]]))
 
 
 async def set_product_category(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -168,7 +189,8 @@ async def set_product_category(update: Update, context: ContextTypes.DEFAULT_TYP
     if product_id and category in CATEGORIES:
         await context.bot_data["db"].update_product_field(UUID(product_id), "category", category)
         context.user_data.pop("admin_product_id", None)
-        await query.message.reply_text(tr(language, "saved"))
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back"), callback_data="admin:products")]])
+        await show_screen(update, context, tr(language, "saved"), keyboard)
 
 
 async def product_status_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -181,16 +203,23 @@ async def product_status_callback(update: Update, context: ContextTypes.DEFAULT_
     product_id = UUID(raw_id)
     product = await context.bot_data["db"].get_product(product_id)
     if not product:
-        await query.message.reply_text(tr(language, "product_missing"))
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back"), callback_data="admin:products")]])
+        await show_screen(update, context, tr(language, "product_missing"), keyboard)
         return
     if status == "published" and not product["delivery_file_id"]:
-        await query.message.reply_text(tr(language, "ask_delivery"))
+        await show_screen(update, context, tr(language, "ask_delivery"), InlineKeyboardMarkup(
+            [[InlineKeyboardButton(tr(language, "admin_cancel"), callback_data="admin:cancel")]]))
         return
     if status == "published" and not product["storage_key"]:
-        await query.message.reply_text(tr(language, "backup_required"))
+        await show_screen(update, context, tr(language, "backup_required"), InlineKeyboardMarkup(
+            [[InlineKeyboardButton(tr(language, "admin_cancel"), callback_data="admin:cancel")]]))
         return
     await context.bot_data["db"].update_product_status(product_id, status)
-    await query.message.reply_text(tr(language, "archived") if status == "archived" else tr(language, "saved"))
+    if status == "archived":
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back"), callback_data="admin:products")]])
+        await show_screen(update, context, tr(language, "archived"), keyboard)
+        return
+    await _show_product_details(update, context, product_id, language)
 
 
 async def file_upload_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -202,7 +231,9 @@ async def file_upload_callback(update: Update, context: ContextTypes.DEFAULT_TYP
     _, kind, product_id = query.data.split(":", 2)
     context.user_data["admin_state"] = "product_preview" if kind == "preview" else "product_file"
     context.user_data["admin_product_id"] = product_id
-    await query.message.reply_text(tr(language, "ask_new_delivery" if kind == "delivery" else "ask_delivery"))
+    await show_screen(update, context, tr(language, "ask_new_delivery" if kind == "delivery" else "ask_delivery"),
+                      InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "admin_cancel"),
+                                                                   callback_data="admin:cancel")]]))
 
 
 def _get_uploaded_file(message):
@@ -353,7 +384,8 @@ async def user_history_callback(update: Update, context: ContextTypes.DEFAULT_TY
     user_id = int(query.data.split(":", 1)[1])
     users = await context.bot_data["db"].search_user(str(user_id))
     if not users:
-        await query.message.reply_text(tr(language, "user_not_found"))
+        await show_screen(update, context, tr(language, "user_not_found"), InlineKeyboardMarkup(
+            [[InlineKeyboardButton(tr(language, "back"), callback_data="admin:find")]]))
         return
     user = users[0]
     purchases = await context.bot_data["db"].user_history(user_id)
@@ -362,7 +394,8 @@ async def user_history_callback(update: Update, context: ContextTypes.DEFAULT_TY
     for purchase in purchases[:10]:
         snapshot = purchase["product_snapshot"]
         text += f"\n{snapshot.get('title','Product')} · {purchase['amount_stars']} ⭐ · {purchase['language']} · {purchase['paid_at']:%Y-%m-%d}"
-    await query.message.reply_text(text[:4000])
+    await show_screen(update, context, text[:4000], InlineKeyboardMarkup(
+        [[InlineKeyboardButton(tr(language, "back"), callback_data="admin:find")]]))
 
 
 async def send_stats(update: Update, context: ContextTypes.DEFAULT_TYPE, language: str) -> None:
@@ -377,5 +410,8 @@ async def send_stats(update: Update, context: ContextTypes.DEFAULT_TYPE, languag
     for item in data["recent"]:
         snapshot = item["product_snapshot"]
         text += f"\n• {snapshot.get('title','Product')} · {item['amount_stars']} ⭐ · {item['language']} · {item['username'] or item['telegram_id']}"
-    target = update.callback_query.message if update.callback_query else update.effective_message
-    await target.reply_text(text[:4000])
+    keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back"), callback_data="admin")]])
+    if update.callback_query:
+        await show_screen(update, context, text[:4000], keyboard)
+    else:
+        await update.effective_message.reply_text(text[:4000], reply_markup=keyboard)
