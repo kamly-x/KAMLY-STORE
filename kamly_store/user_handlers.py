@@ -142,6 +142,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     db, settings = _services(context)
     user = update.effective_user
     language = await db.upsert_user(user)
+    await db.mark_user_started(user.id)
     if not await db.language_selected(user.id):
         await show_screen(update, context, tr(language, "choose_language"), _language_keyboard())
         return
@@ -196,16 +197,21 @@ async def category(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back"), callback_data="shop")]])
         await show_screen(update, context, tr(language, "empty"), keyboard)
         return
-    rows = [[InlineKeyboardButton(f"{p['title']} · {p['price_stars']} ⭐", callback_data=f"item:{category_name}:{i}:open")]
+    rows = [[InlineKeyboardButton(f"{p['title']} · {p['discount_price_stars'] or p['price_stars']} ⭐", callback_data=f"item:{category_name}:{i}:open")]
             for i, p in enumerate(products)]
     rows.append([InlineKeyboardButton(tr(language, "back"), callback_data="shop")])
     await show_screen(update, context, tr(language, "category_products"), InlineKeyboardMarkup(rows))
 
 
 def _card_text(product, index: int, total: int, language: str) -> str:
-    return tr(language, "card", title=html.escape(product["title"]),
-              description=html.escape((product["description"] or "")[:700]), price=product["price_stars"],
-              number=index + 1, total=total)
+    description = html.escape((product["description"] or "")[:700])
+    sale_price = product["discount_price_stars"]
+    if sale_price:
+        return tr(language, "card_discount", title=html.escape(product["title"]), description=description,
+                  old_price=product["price_stars"], price=sale_price,
+                  reason=html.escape(product["discount_reason"] or ""), number=index + 1, total=total)
+    return tr(language, "card", title=html.escape(product["title"]), description=description,
+              price=product["price_stars"], number=index + 1, total=total)
 
 
 def _product_keyboard(product, category_name: str, index: int, total: int, language: str) -> InlineKeyboardMarkup:
@@ -217,7 +223,7 @@ def _product_keyboard(product, category_name: str, index: int, total: int, langu
         nav.append(InlineKeyboardButton(tr(language, "next"), callback_data=f"item:{category_name}:{index+1}:nav"))
     rows = [nav] if nav else []
     rows.append([InlineKeyboardButton(tr(language, "buy_manual"), callback_data=f"manual:{product_id}"),
-                 InlineKeyboardButton(tr(language, "buy_stars", price=product["price_stars"]), callback_data=f"pay:{product_id}")])
+                 InlineKeyboardButton(tr(language, "buy_stars", price=product["discount_price_stars"] or product["price_stars"]), callback_data=f"pay:{product_id}")])
     rows.append([InlineKeyboardButton(tr(language, "back"), callback_data=f"cat:{category_name}")])
     return InlineKeyboardMarkup(rows)
 

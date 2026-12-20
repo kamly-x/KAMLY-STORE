@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import mimetypes
 from pathlib import Path
 from uuid import UUID, uuid4
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
-from telegram.error import TelegramError
+from telegram.error import RetryAfter, TelegramError
 from telegram.ext import ContextTypes
 
 from .i18n import tr
@@ -37,6 +38,8 @@ def _panel_keyboard(language: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([
         [InlineKeyboardButton(tr(language, "admin_add"), callback_data="admin:add")],
         [InlineKeyboardButton(tr(language, "admin_products"), callback_data="admin:products")],
+        [InlineKeyboardButton(tr(language, "admin_discounts"), callback_data="admin:discounts")],
+        [InlineKeyboardButton(tr(language, "admin_broadcast"), callback_data="admin:broadcast")],
         [InlineKeyboardButton(tr(language, "admin_stats"), callback_data="admin:stats")],
         [InlineKeyboardButton(tr(language, "admin_find"), callback_data="admin:find")],
         [InlineKeyboardButton(tr(language, "admin_home"), callback_data="home")],
@@ -62,8 +65,11 @@ async def _show_product_details(update: Update, context: ContextTypes.DEFAULT_TY
         [InlineKeyboardButton(tr(language, "archive"), callback_data=f"adminstatus:archived:{product_id}")],
         [InlineKeyboardButton(tr(language, "back"), callback_data="admin:products")],
     ]
-    text = (f"{product['title']}\n{product['description']}\n\n"
-            f"{product['price_stars']} ⭐ · {product['status']}")
+    price_text = (f"{product['price_stars']} ⭐ → {product['discount_price_stars']} ⭐ · "
+                  f"{product['discount_reason']}" if product["discount_price_stars"] else f"{product['price_stars']} ⭐")
+    text = f"{product['title']}\n{product['description']}\n\n{price_text} · {product['status']}"
+    rows.insert(3, [InlineKeyboardButton(tr(language, "admin_discount_edit"),
+                                         callback_data=f"admindiscount:select:{product_id}")])
     await show_screen(update, context, text, InlineKeyboardMarkup(rows))
 
 
@@ -122,11 +128,124 @@ async def admin_actions(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         context.user_data["admin_state"] = "search_user"
         await show_screen(update, context, tr(language, "ask_search"), InlineKeyboardMarkup(
             [[InlineKeyboardButton(tr(language, "admin_cancel"), callback_data="admin:cancel")]]))
+    elif action == "discounts":
+        products = await db.list_all_products()
+        if not products:
+            await show_screen(update, context, tr(language, "empty_products_admin"),
+                              InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back"), callback_data="admin")]]))
+            return
+        rows = [[InlineKeyboardButton(f"{p['title']} · {p['discount_price_stars'] or p['price_stars']} ⭐",
+                                      callback_data=f"admindiscount:select:{p['id']}")] for p in products]
+        rows.append([InlineKeyboardButton(tr(language, "back"), callback_data="admin")])
+        await show_screen(update, context, tr(language, "admin_discounts"), InlineKeyboardMarkup(rows))
+    elif action == "broadcast":
+        owner = context.bot_data.get("broadcast_owner")
+        if owner is not None and owner != update.effective_user.id:
+            await show_screen(update, context, tr(language, "broadcast_busy"),
+                              InlineKeyboardMarkup([[InlineKeyboardButton(tr(language, "back"), callback_data="admin")]]))
+            return
+        context.bot_data["broadcast_owner"] = update.effective_user.id
+        context.user_data["admin_state"] = "broadcast_text"
+        await show_screen(update, context, tr(language, "broadcast_prompt"), InlineKeyboardMarkup(
+            [[InlineKeyboardButton(tr(language, "admin_cancel"), callback_data="admin:cancel")]]))
     elif action == "cancel":
+        if context.bot_data.get("broadcast_owner") == update.effective_user.id:
+            context.bot_data.pop("broadcast_owner", None)
         context.user_data.pop("admin_state", None)
+        context.user_data.pop("broadcast_text", None)
         context.user_data.pop("admin_draft", None)
         context.user_data.pop("admin_product_id", None)
+        context.user_data.pop("discount_product_id", None)
         await show_screen(update, context, tr(language, "admin_title"), _panel_keyboard(language))
+
+
+async def discount_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    allowed, language = await require_admin(update, context)
+    if not allowed:
+        return
+    await query.answer()
+    _, action, raw_id = query.data.split(":", 2)
+    product_id = UUID(raw_id)
+    db = context.bot_data["db"]
+    product = await db.get_product(product_id)
+    if not product or product["status"] == "archived":
+        await show_screen(update, context, tr(language, "product_missing"), InlineKeyboardMarkup(
+            [[InlineKeyboardButton(tr(language, "back"), callback_data="admin:discounts")]]))
+        return
+    if action == "select":
+        rows = [[InlineKeyboardButton(tr(language, "admin_discount_set"), callback_data=f"admindiscount:set:{product_id}")]]
+        if product["discount_price_stars"]:
+            rows.append([InlineKeyboardButton(tr(language, "admin_discount_remove"), callback_data=f"admindiscount:remove:{product_id}")])
+        rows.append([InlineKeyboardButton(tr(language, "back"), callback_data="admin:discounts")])
+        await show_screen(update, context, tr(language, "discount_current", price=product["price_stars"],
+                                              sale=product["discount_price_stars"] or "—",
+                                              reason=product["discount_reason"] or "—"), InlineKeyboardMarkup(rows))
+    elif action == "set":
+        context.user_data["discount_product_id"] = str(product_id)
+        context.user_data["admin_state"] = "discount_original_price"
+        await show_screen(update, context, tr(language, "discount_ask_original"), InlineKeyboardMarkup(
+            [[InlineKeyboardButton(tr(language, "admin_cancel"), callback_data="admin:cancel")]]))
+    elif action == "remove":
+        await db.remove_product_discount(product_id)
+        await show_screen(update, context, tr(language, "discount_removed"), InlineKeyboardMarkup(
+            [[InlineKeyboardButton(tr(language, "back"), callback_data=f"adminprod:{product_id}")]]))
+
+
+async def broadcast_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    allowed, language = await require_admin(update, context)
+    if not allowed:
+        return
+    await query.answer()
+    owner = context.bot_data.get("broadcast_owner")
+    action = query.data.split(":", 1)[1]
+    if action == "cancel":
+        if owner == update.effective_user.id:
+            context.bot_data.pop("broadcast_owner", None)
+        context.user_data.pop("admin_state", None)
+        context.user_data.pop("broadcast_text", None)
+        await show_screen(update, context, tr(language, "broadcast_cancelled"), _panel_keyboard(language))
+        return
+    if owner != update.effective_user.id or context.user_data.get("admin_state") != "broadcast_preview":
+        await show_screen(update, context, tr(language, "broadcast_cancelled"), _panel_keyboard(language))
+        return
+    if action != "confirm":
+        return
+    context.user_data["admin_state"] = "broadcast_sending"
+    db = context.bot_data["db"]
+    recipient_ids = [row["telegram_id"] for row in await db.list_user_ids()]
+    sent = errors = 0
+    try:
+        for user_id in recipient_ids:
+            for attempt in range(5):
+                try:
+                    await context.bot.send_message(chat_id=user_id, text=context.user_data["broadcast_text"])
+                    sent += 1
+                    break
+                except RetryAfter as exc:
+                    if attempt == 4:
+                        errors += 1
+                        break
+                    delay = exc.retry_after.total_seconds() if hasattr(exc.retry_after, "total_seconds") else float(exc.retry_after)
+                    await asyncio.sleep(delay + 0.1)
+                except TelegramError as exc:
+                    # Network timeouts can be ambiguous; don't retry and risk duplicate delivery.
+                    logger.info("Broadcast delivery failed (%s)", type(exc).__name__)
+                    errors += 1
+                    break
+                except Exception as exc:
+                    logger.error("Unexpected broadcast delivery failure (%s)", type(exc).__name__)
+                    errors += 1
+                    break
+            await asyncio.sleep(0.05)
+        await show_screen(update, context, tr(language, "broadcast_done", total=len(recipient_ids), sent=sent,
+                                              errors=errors), InlineKeyboardMarkup(
+            [[InlineKeyboardButton(tr(language, "back"), callback_data="admin")]]))
+    finally:
+        context.bot_data.pop("broadcast_owner", None)
+        context.user_data.pop("admin_state", None)
+        context.user_data.pop("broadcast_text", None)
 
 
 async def admin_new_category(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -331,7 +450,46 @@ async def process_admin_message(update: Update, context: ContextTypes.DEFAULT_TY
     if not text:
         await message.reply_text(tr(language, "invalid_input"))
         return
-    if state == "search_user":
+    if state == "broadcast_text":
+        if context.bot_data.get("broadcast_owner") != update.effective_user.id:
+            context.user_data.pop("admin_state", None)
+            return
+        if len(text) > 3800:
+            await message.reply_text(tr(language, "broadcast_too_long"))
+            return
+        context.user_data["broadcast_text"] = text
+        context.user_data["admin_state"] = "broadcast_preview"
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton(tr(language, "broadcast_confirm"), callback_data="broadcast:confirm"),
+            InlineKeyboardButton(tr(language, "admin_cancel"), callback_data="broadcast:cancel"),
+        ]])
+        await message.reply_text(tr(language, "broadcast_preview", text=text), reply_markup=keyboard)
+    elif state == "discount_original_price":
+        if not text.isdigit() or not 1 <= int(text) <= 100000:
+            await message.reply_text(tr(language, "invalid_input"))
+            return
+        context.user_data["discount_original_price"] = int(text)
+        context.user_data["admin_state"] = "discount_sale_price"
+        await message.reply_text(tr(language, "discount_ask_sale"))
+    elif state == "discount_sale_price":
+        original = context.user_data.get("discount_original_price")
+        if not text.isdigit() or not 1 <= int(text) <= 100000 or not original or int(text) >= original:
+            await message.reply_text(tr(language, "discount_invalid"))
+            return
+        context.user_data["discount_sale_price"] = int(text)
+        context.user_data["admin_state"] = "discount_reason"
+        await message.reply_text(tr(language, "discount_ask_reason"))
+    elif state == "discount_reason":
+        if len(text) > 500:
+            await message.reply_text(tr(language, "discount_invalid"))
+            return
+        await db.set_product_discount(UUID(context.user_data["discount_product_id"]),
+                                      context.user_data["discount_original_price"],
+                                      context.user_data["discount_sale_price"], text)
+        for key in ("admin_state", "discount_product_id", "discount_original_price", "discount_sale_price"):
+            context.user_data.pop(key, None)
+        await message.reply_text(tr(language, "discount_saved"))
+    elif state == "search_user":
         context.user_data.pop("admin_state", None)
         users = await db.search_user(text)
         if not users:
@@ -369,6 +527,11 @@ async def process_admin_message(update: Update, context: ContextTypes.DEFAULT_TY
             text = text[:1000]
         else:
             text = int(text)
+        if field == "price_stars":
+            product = await db.get_product(UUID(context.user_data["admin_product_id"]))
+            if product and product["discount_price_stars"] and text <= product["discount_price_stars"]:
+                await message.reply_text(tr(language, "discount_base_too_low"))
+                return
         await db.update_product_field(UUID(context.user_data["admin_product_id"]), field, text)
         context.user_data.pop("admin_state", None)
         context.user_data.pop("admin_product_id", None)

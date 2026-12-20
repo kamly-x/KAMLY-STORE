@@ -66,6 +66,11 @@ class Database:
         )
         return chosen
 
+    async def mark_user_started(self, telegram_id: int) -> None:
+        await self._pool().execute(
+            "UPDATE users SET started_at=COALESCE(started_at,NOW()) WHERE telegram_id=$1", telegram_id
+        )
+
     async def set_language(self, telegram_id: int, language: str) -> None:
         await self._pool().execute(
             "UPDATE users SET language=$2,language_selected=TRUE WHERE telegram_id=$1", telegram_id, language
@@ -138,6 +143,28 @@ class Database:
             raise ValueError("Unsupported product field")
         await self._pool().execute(f"UPDATE products SET {field}=$2, updated_at=NOW() WHERE id=$1", product_id, value)
 
+    async def set_product_discount(self, product_id: UUID, original_price: int,
+                                   discount_price: int, reason: str) -> None:
+        if not (1 <= original_price <= 100000 and 1 <= discount_price < original_price):
+            raise ValueError("Invalid discount prices")
+        if not reason.strip() or len(reason) > 500:
+            raise ValueError("Invalid discount reason")
+        await self._pool().execute(
+            "UPDATE products SET price_stars=$2,discount_price_stars=$3,discount_reason=$4,updated_at=NOW() WHERE id=$1",
+            product_id, original_price, discount_price, reason.strip(),
+        )
+
+    async def remove_product_discount(self, product_id: UUID) -> None:
+        await self._pool().execute(
+            "UPDATE products SET discount_price_stars=NULL,discount_reason=NULL,updated_at=NOW() WHERE id=$1",
+            product_id,
+        )
+
+    async def list_user_ids(self) -> list[asyncpg.Record]:
+        return await self._pool().fetch(
+            "SELECT telegram_id FROM users WHERE started_at IS NOT NULL ORDER BY telegram_id"
+        )
+
     async def update_product_file(self, product_id: UUID, *, preview: bool, file_id: str, file_type: str,
                                   storage_key: str, storage_path: str | None = None) -> None:
         if preview:
@@ -166,7 +193,8 @@ class Database:
         await self._pool().execute(
             """INSERT INTO payment_transactions(id,user_id,product_id,amount_stars,currency,language,
                payload,product_snapshot,status) VALUES($1,$2,$3,$4,'XTR',$5,$6,$7::jsonb,'pending')""",
-            payment_id, user_id, product["id"], product["price_stars"], language,
+            payment_id, user_id, product["id"],
+            product["discount_price_stars"] or product["price_stars"], language,
             f"ks:{payment_id}", snapshot,
         )
         return payment_id
@@ -184,7 +212,7 @@ class Database:
         return bool(await self._pool().fetchval(
             """SELECT EXISTS(SELECT 1 FROM payment_transactions t JOIN products p ON p.id=t.product_id
                WHERE t.id=$1 AND t.user_id=$2 AND t.status='pending' AND t.amount_stars=$3 AND t.currency=$4
-               AND p.status='published' AND p.price_stars=$3 AND p.delivery_file_id IS NOT NULL
+               AND p.status='published' AND COALESCE(p.discount_price_stars,p.price_stars)=$3 AND p.delivery_file_id IS NOT NULL
                AND p.storage_key IS NOT NULL)""",
             payment_id, user_id, amount, currency,
         ))

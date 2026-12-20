@@ -114,6 +114,8 @@ def build_application(settings: Settings, health: HealthServer) -> Application:
     application.add_handler(CallbackQueryHandler(admin_handlers.product_status_callback, pattern=r"^adminstatus:"))
     application.add_handler(CallbackQueryHandler(admin_handlers.file_upload_callback, pattern=r"^adminfile:"))
     application.add_handler(CallbackQueryHandler(admin_handlers.user_history_callback, pattern=r"^adminhistory:"))
+    application.add_handler(CallbackQueryHandler(admin_handlers.discount_callback, pattern=r"^admindiscount:"))
+    application.add_handler(CallbackQueryHandler(admin_handlers.broadcast_callback, pattern=r"^broadcast:"))
 
     application.add_handler(PreCheckoutQueryHandler(payment_handlers.pre_checkout))
     application.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, payment_handlers.successful_payment))

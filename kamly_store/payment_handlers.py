@@ -34,7 +34,7 @@ async def buy_with_stars(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
             description=(product["description"] or product["title"])[:255],
             payload=f"ks:{payment_id}",
             currency="XTR",
-            prices=[LabeledPrice(product["title"][:32], product["price_stars"])],
+            prices=[LabeledPrice(product["title"][:32], product["discount_price_stars"] or product["price_stars"])],
         )
     except (ValueError, TelegramError) as exc:
         if payment_id:

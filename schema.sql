@@ -4,10 +4,12 @@ CREATE TABLE IF NOT EXISTS users (
     first_name TEXT NOT NULL DEFAULT '',
     language TEXT NOT NULL DEFAULT 'ru' CHECK (language IN ('ru','en')),
     language_selected BOOLEAN NOT NULL DEFAULT FALSE,
+    started_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ALTER TABLE users ADD COLUMN IF NOT EXISTS language_selected BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS admins (
     telegram_id BIGINT PRIMARY KEY,
@@ -28,6 +30,8 @@ CREATE TABLE IF NOT EXISTS products (
     title TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     price_stars INTEGER NOT NULL CHECK (price_stars > 0),
+    discount_price_stars INTEGER,
+    discount_reason TEXT,
     status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published','hidden','archived')),
     preview_file_id TEXT,
     preview_type TEXT CHECK (preview_type IS NULL OR preview_type IN ('photo','video')),
@@ -42,6 +46,20 @@ CREATE TABLE IF NOT EXISTS products (
 );
 ALTER TABLE products ADD COLUMN IF NOT EXISTS preview_storage_key TEXT;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS storage_key TEXT;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS discount_price_stars INTEGER;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS discount_reason TEXT;
+DO $$ BEGIN
+    ALTER TABLE products ADD CONSTRAINT products_discount_price_check
+        CHECK (discount_price_stars IS NULL OR
+               (discount_price_stars > 0 AND discount_price_stars < price_stars));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$ BEGIN
+    ALTER TABLE products ADD CONSTRAINT products_discount_reason_check
+        CHECK (discount_price_stars IS NULL OR
+               (discount_reason IS NOT NULL AND length(btrim(discount_reason)) > 0));
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
 CREATE INDEX IF NOT EXISTS products_category_status_idx ON products(category,status,created_at);
 
 CREATE TABLE IF NOT EXISTS product_views (
